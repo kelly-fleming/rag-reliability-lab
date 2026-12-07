@@ -6,7 +6,7 @@ Constraints: Python 3.12+, uv/uv.lock, FastAPI, pytest and Ruff. No required ext
 Working agreement: coding agents may author code/tests/docs and mark a task IMPLEMENTED_UNVERIFIED, never claim execution unless actual tool results prove it. Only the operator approves scope, runs independent verification, merges, creates tags/releases, and changes security settings.
 
 TASK 001 | Freeze v0.2.0 contracts
-Status: TODO
+Status: IN_PROGRESS
 Depends on: None
 Files: docs/V0.2.0_PLAN.md; docs/ARCHITECTURE.md
 Implementation: Document the v0.2.0 semantic retriever architecture and exact API boundary. Define embedding provider protocol encode(texts)->vectors, stable model identity including local revision, vector dimension and content hash, deterministic fake provider for tests, cosine ranking semantics, explicit optional local model adapter, and unchanged BM25 default. Distinguish semantic retrieval from grounding, hybrid search, or answer generation.
@@ -14,7 +14,7 @@ Tests: Update/add static link and safety tests only if needed; do not require a 
 Acceptance: The new path and how to run it offline are unambiguous, and all v0.1 functionality remains supported.
 
 TASK 002 | Build embedding provider contracts and fakes
-Status: TODO
+Status: IMPLEMENTED_UNVERIFIED (branch CI passed; final human review pending)
 Depends on: 001
 Files: src/rag_reliability_lab/embeddings.py; tests/test_embeddings.py
 Implementation: Add typed embedding provider interface; deterministic small fake adapter for tests; validate iterable inputs, nonempty finite numeric vectors, stable dimension, rejection of booleans/NaN/Inf and empty/invalid model identity. No side effects during imports. Errors must not leak input text or local paths.
@@ -22,7 +22,7 @@ Tests: Positive vectors, dimension mismatch, malformed input, nonfinite vectors,
 Acceptance: All tests run without a model or remote service.
 
 TASK 003 | Pure cosine vector index
-Status: TODO
+Status: IMPLEMENTED_UNVERIFIED (branch CI passed; final human review pending)
 Depends on: 002
 Files: src/rag_reliability_lab/semantic.py; tests/test_semantic.py
 Implementation: Add cosine similarity with safe nonzero norm checks and deterministic document-ID tie breaking. Exclude or explicitly document zero similarities consistently; do not fabricate positive semantic matches. Reject duplicate corpus IDs, mismatched dimensions, zero vectors, nonfinite scores, and invalid input lengths. Keep the existing BM25 implementation unchanged.
@@ -46,7 +46,7 @@ Tests: Fake injected encoder, absent optional package, missing local model, inva
 Acceptance: The standard installation and CI still run model-free; local model usage has clear deliberate setup steps.
 
 TASK 006 | Shared retriever strategy boundary
-Status: TODO
+Status: IN_PROGRESS (standalone semantic_retrieve implemented; shared strategy integration pending)
 Depends on: 003,004,005
 Files: src/rag_reliability_lab/retrieval.py; tests/test_retrieval.py; tests/test_semantic_integration.py
 Implementation: Add an explicitly selected semantic retrieval strategy through an injected provider/index, preserving original retrieve(corpus, query, k) BM25 default and RetrievalResult fields. Reuse existing 500-character input and k=1..20 limits. Do not return raw document bodies or vectors in result objects.
