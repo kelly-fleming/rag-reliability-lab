@@ -35,3 +35,18 @@ def test_ci_action_pins_and_required_commands():
         "uv run --locked pytest -q",
     ]
     assert "persist-credentials: false" in workflow
+
+
+def test_offline_flags_apply_only_to_test_execution():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    before_tests, test_step = workflow.split("      - name: Run tests\n", 1)
+    assert "HF_HUB_OFFLINE" not in before_tests
+    assert "TRANSFORMERS_OFFLINE" not in before_tests
+    assert "run: uv sync --locked" in before_tests
+    assert test_step == (
+        "        env:\n"
+        '          HF_HUB_OFFLINE: "1"\n'
+        '          TRANSFORMERS_OFFLINE: "1"\n'
+        "        run: uv run --locked pytest -q\n"
+    )
+    assert "--extra semantic" not in workflow

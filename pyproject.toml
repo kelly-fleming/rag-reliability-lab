@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rag-reliability-lab"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local retrieval reliability experiments with synthetic cloud operations data"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -18,6 +18,23 @@ dependencies = [
 [project.scripts]
 rag-lab = "rag_reliability_lab.cli:main"
 
+[project.optional-dependencies]
+semantic = [
+    "sentence-transformers>=5.7,<6",
+    "transformers>=5.24.1,<6",
+    "torch>=2.6,<3",
+    "numpy>=1.26,<3",
+    "huggingface-hub>=1,<2",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", extra = "semantic" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
@@ -27,9 +44,19 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/rag_reliability_lab"]
+exclude = ["**/.rag-cache/**", "**/.rag-models/**", "**/.rag-model-*/**"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/todos*.md", "/docs/verification-log.md"]
+exclude = [
+    "/todos*.md",
+    "/docs/verification-log.md",
+    ".rag-cache/**",
+    ".rag-models/**",
+    "**/.rag-cache/**",
+    "**/.rag-models/**",
+    ".rag-model-*/**",
+    "**/.rag-model-*/**",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

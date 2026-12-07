@@ -12,8 +12,15 @@ outputs
 build
 dist
 *.egg-info
+.rag-cache/
+.rag-models/
+**/.rag-cache/
+**/.rag-models/
+.rag-model-*/
+**/.rag-model-*/
 .env
 .env.*
 .secrets
 .tokens
 .api-token*
+/AGENTS.md

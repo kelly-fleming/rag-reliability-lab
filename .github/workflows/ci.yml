@@ -35,4 +35,7 @@ jobs:
       - name: Check formatting
         run: uv run --locked ruff format --check .
       - name: Run tests
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
         run: uv run --locked pytest -q

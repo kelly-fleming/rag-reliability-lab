@@ -26,6 +26,15 @@ locked installation and checks. Follow [API.md](docs/API.md) for loopback-only
 manual endpoint checks. Record actual check results. Report quality scores from
 executed evaluation with reviewed gold judgments.
 
+For semantic changes, preserve the lightweight base install and Docker path.
+Use explicit fake-provider injection with independent hand-authored vectors for
+normal tests; semantic regression cases deny network access and simulate optional
+ML libraries. Never download weights in normal tests or make expected relevance
+depend on a model's predictions. See [validation](docs/VALIDATION.md) for clean
+base/CPU-extra installs and the separate optional real-model procedure. Keep the
+pinned model/revision, offline inference and server-owned API path boundaries
+intact. Changes to package metadata also require resolver-generated lock review.
+
 ## Code, data, and tests
 
 - Use snake_case Python modules/functions and `test_*.py` test files; keep UTF-8
@@ -39,7 +48,8 @@ executed evaluation with reviewed gold judgments.
   Use temporary files and fixed expected ranks/fractions rather than calculating
   expected results with the same function being tested. Tests must not depend on
   external services or modify source fixtures.
-- Keep `.venv/`, caches, `reports/`, and generated outputs out of commits.
+- Keep `.venv/`, other virtual environments, `.rag-models/`, `.rag-cache/`,
+  caches, `reports/`, and generated outputs out of commits.
   `uv.lock` and fictional source fixtures belong in version control. The current
   application needs no tokens; if local tooling requires them, keep them in an
   ignored `.env`, `.secrets/`, `.tokens/`, or `.api-token` file, never source code.

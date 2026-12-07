@@ -40,16 +40,49 @@ multilingual segmentation. Scores are not calibrated confidence values.
 
 ## Limits of interpretation
 
+Default BM25 evaluation reports use schema 1. Semantic evaluation reports use
+schema 2 with the same metric and query fields, cosine parameters, the canonical
+ordered corpus fingerprint, and `embedding_provenance` captured from the evaluated
+index. Provenance contains model ID/revision, dimensions, normalization, dtype,
+CPU backend, sequence limit, batch size, text-recipe version, adapter and runtime
+versions. Its `provider_kind` explicitly identifies test-fixture embeddings.
+Reports omit timestamps, host paths, cache-hit status and query vectors.
+
+Both schemas sort object keys and end with one newline, without rounding scores.
+Repeated deterministic fake-provider evaluations with identical inputs and
+configuration produce identical report bytes. Real-model floating-point results
+can vary across runtimes and hardware; cross-machine byte identity is not
+guaranteed. Cosine scores are ranking signals, not calibrated confidence values.
+
 The [dataset](DATASET.md) is small and wholly fictional. Its independent labels
 are explicit authored judgments, not universal relevance truth. Review their
 suitability for your evaluation; overlapping vocabulary can produce plausible
 distractors.
 Binary relevance metrics do not measure answer accuracy, grounding, completeness,
 operational safety, or resistance to arbitrary prompt injection. The application
-does not call a model or generate answers.
+does not generate answers; optional embedding models only support ranking.
 
-Metric formulas, aggregation, and CLI/API output parity have passed verification.
+For v0.1.0, metric formulas, aggregation, and BM25 CLI/API output parity passed verification.
 Report dataset metric values from actual evaluation output with the evaluated
 version and configuration. Passing implementation checks and toy arithmetic
 examples do not establish real-world retrieval quality. See
 [validation](VALIDATION.md) to reproduce the checks.
+
+## Comparing algorithms
+
+Run separate BM25 and semantic evaluations against the same fixtures and k, as in
+the [README](../README.md#prepare-and-use-the-local-semantic-model). Compare macro
+metrics and individual rankings, not raw BM25 versus cosine score magnitudes.
+Both algorithms retain only positive matches. No-hit queries remain in every
+macro average; changing the algorithm does not change the independent labels.
+
+The semantic recipe embeds title + two newlines + body, excluding tags. The
+fixed model truncates at 256 wordpieces, so evidence late in a long document may
+not reach the embedding. Its representation can rank differently from lexical
+BM25 without establishing superior relevance. Real-model provenance uses
+`sentence-transformers`; deterministic test vectors use `test-fixture` and are
+not model benchmark output. Cache cold/warm state is deliberately absent from
+reports and should not change their interpretation. See the
+[model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) for the
+underlying model and the [validation procedure](VALIDATION.md) for reproducible
+comparison commands.

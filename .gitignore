@@ -16,6 +16,9 @@ outputs/
 build/
 dist/
 *.egg-info/
+.rag-cache/
+.rag-models/
+.rag-model-*/
 
 # Local secrets; fictional source fixtures and uv.lock remain trackable
 .env

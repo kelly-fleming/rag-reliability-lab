@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.0 - 2026-12-07
+
+### Added
+
+- Optional local semantic retrieval using the pinned MiniLM CPU adapter, explicit
+  model preparation, offline inference and opt-in document-vector caching.
+- Shared algorithm selection for CLI and server-configured API retrieval and
+  evaluation, with schema-2 semantic reports recording captured model/runtime
+  provenance. Default BM25 and schema-1 reporting remain available.
+- Deterministic fake-provider regression coverage and offline CI test settings.
+- Host and optional Docker CPU semantic demonstration procedures, separate BM25/semantic comparison
+  commands, cache lifecycle and server-owned API model/cache configuration.
+- Reproducible local Docker checks for the base application and real CPU model, including
+  uncached/cold/warm report parity and shared CLI/API behavior.
+- One-command semantic Docker setup gated on successful model preparation,
+  shared API error handling, and stream-safe local embedding operations.
+
+### Limitations
+
+- Retrieval only: no answer generation or answer-grounding evaluation. Cosine
+  scores rank documents and are not calibrated confidence values.
+- Synthetic fixtures and authored labels do not establish real-world quality,
+  security or production readiness. Real-model floats may vary across runtimes
+  and hardware; input truncation and optional ML dependencies add tradeoffs.
+- Model preparation is explicit network work; runtime requests use local files.
+  The default Docker demonstration remains BM25 and the API is for loopback use.
+
 ## 0.1.0 - 2026-10-28
 
 ### Added
@@ -33,5 +60,3 @@
   be made without executed tests/evaluation and relevance review.
 - The API is experimental and intended for loopback use, not production hosting.
 
-Release verification is complete. Version 0.1.0 is ready for local retrieval
-and evaluation use.

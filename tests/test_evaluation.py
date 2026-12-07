@@ -5,7 +5,7 @@ import pytest
 from rag_reliability_lab import evaluation
 from rag_reliability_lab.evaluation import EvaluationError, evaluate
 from rag_reliability_lab.models import Document, EvaluationQuery
-from rag_reliability_lab.retrieval import RetrievalError
+from rag_reliability_lab.retrieval import BM25Retriever, RetrievalError
 
 
 @pytest.fixture
@@ -15,7 +15,7 @@ def corpus():
     )
 
 
-def test_macro_means_include_zero_hit_and_multi_gold(corpus, monkeypatch):
+def test_macro_means_include_zero_hit_and_multi_gold(corpus):
     queries = (
         EvaluationQuery("q-003", "Multi gold", ("doc-001", "doc-003")),
         EvaluationQuery("q-001", "No hits", ("doc-002",)),
@@ -28,8 +28,7 @@ def test_macro_means_include_zero_hit_and_multi_gold(corpus, monkeypatch):
     }
     calls = []
 
-    def fake_retrieve(documents, question, k=5):
-        assert documents == corpus
+    def fake_retrieve(question, k=5):
         calls.append((question, k))
         return [
             {
@@ -41,8 +40,14 @@ def test_macro_means_include_zero_hit_and_multi_gold(corpus, monkeypatch):
             for rank, identifier in enumerate(predictions[question], start=1)
         ]
 
-    monkeypatch.setattr(evaluation, "retrieve", fake_retrieve)
-    report = evaluate(iter(corpus), iter(queries), k=2)
+    class RankingFixture:
+        documents = corpus
+        evaluation_metadata = BM25Retriever(corpus).evaluation_metadata
+        retrieve = staticmethod(fake_retrieve)
+
+    report = evaluate(
+        iter(corpus), iter(queries), k=2, prepared_retriever=RankingFixture()
+    )
     assert calls == [(query.question, 2) for query in queries]
     assert report["k"] == 2
     assert report["doc_count"] == 3
@@ -93,7 +98,7 @@ def test_invalid_queries_rejected_before_retrieval(corpus, queries, monkeypatch)
     def unexpected_call(*args, **kwargs):
         raise AssertionError("Invalid query sets must be rejected before retrieval")
 
-    monkeypatch.setattr(evaluation, "retrieve", unexpected_call)
+    monkeypatch.setattr(evaluation, "prepare_retriever", unexpected_call)
     with pytest.raises(EvaluationError):
         evaluate(corpus, queries)
 
@@ -123,6 +128,6 @@ def test_retrieval_failure_is_not_silently_counted_as_no_hits(corpus, monkeypatc
     def fail(*args, **kwargs):
         raise RetrievalError("Cannot score corpus.")
 
-    monkeypatch.setattr(evaluation, "retrieve", fail)
+    monkeypatch.setattr(evaluation, "prepare_retriever", fail)
     with pytest.raises(EvaluationError, match="Cannot score corpus"):
         evaluate(corpus, [EvaluationQuery("q-001", "Shared", ("doc-001",))])
