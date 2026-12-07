@@ -1,16 +1,52 @@
 name: rag-reliability-lab
+x-runtime: &runtime
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+x-semantic: &semantic
+  <<: *runtime
+  profiles: [semantic]
+  image: rag-reliability-lab-semantic
+  tmpfs:
+    - /tmp:mode=1777,size=256m
 services:
   api:
+    <<: *runtime
     build:
       context: .
       target: runtime
     ports:
       - "127.0.0.1:8000:8000"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
   test:
     profiles: [tools]
     build:
       context: .
       target: test
+  semantic-api:
+    <<: *semantic
+    build:
+      context: .
+      target: semantic
+    depends_on:
+      prepare-model:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      RAG_LAB_MODEL_DIR: /models/minilm
+      RAG_LAB_CACHE_DIR: /cache/vectors
+    volumes:
+      - semantic-models:/models:ro
+      - semantic-cache:/cache
+  prepare-model:
+    <<: *semantic
+    pull_policy: never
+    command: ["rag-lab", "prepare-model", "--model-dir", "/models/minilm"]
+    environment:
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+    volumes:
+      - semantic-models:/models
+volumes:
+  semantic-models:
+  semantic-cache:

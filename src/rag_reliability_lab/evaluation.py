@@ -2,9 +2,12 @@
 
 import math
 import re
-from collections.abc import Iterable
-from typing import TypedDict
+from collections.abc import Callable, Iterable, Sequence
+from copy import deepcopy
+from pathlib import Path
+from typing import NotRequired, TypedDict
 
+from rag_reliability_lab.embeddings import EmbeddingError, EmbeddingProvider
 from rag_reliability_lab.metrics import (
     MetricsError,
     precision_at_k,
@@ -12,7 +15,14 @@ from rag_reliability_lab.metrics import (
     reciprocal_rank_at_k,
 )
 from rag_reliability_lab.models import Document, EvaluationQuery
-from rag_reliability_lab.retrieval import RetrievalError, RetrievalResult, retrieve
+from rag_reliability_lab.retrieval import (
+    PreparedRetriever,
+    RetrievalError,
+    RetrievalResult,
+    RetrieverMetadata,
+    prepare_retriever,
+)
+from rag_reliability_lab.runtime import RetrievalConfiguration
 
 
 class EvaluationError(ValueError):
@@ -45,17 +55,27 @@ class EvaluationResult(TypedDict):
     query_count: int
     aggregate: AggregateMetrics
     per_query: list[QueryEvaluation]
+    retrieval_metadata: NotRequired[RetrieverMetadata]
 
 
 def evaluate(
-    corpus: Iterable[Document], queries: Iterable[EvaluationQuery], k: int = 5
+    corpus: Iterable[Document],
+    queries: Iterable[EvaluationQuery],
+    k: int = 5,
+    *,
+    algorithm: str = "bm25",
+    configuration: RetrievalConfiguration | None = None,
+    prepared_retriever: PreparedRetriever | None = None,
+    provider_factory: Callable[[Path], EmbeddingProvider] | None = None,
+    fixture_dirs: Sequence[Path | str] = (),
 ) -> EvaluationResult:
     """Evaluate each query once in supplied order and macro-average all rows.
 
     No-hit queries contribute zero to each mean. Expected retrieval failures
     abort evaluation rather than silently producing artificial zero-hit rows.
-    All query inputs are validated before retrieval starts. Returned collections
-    are owned by this report; source documents and queries remain unchanged.
+    All query inputs are validated before index construction. One selected index
+    serves the batch. Injected indexes must own the supplied ordered corpus and
+    provide their actual metadata. Returned collections are owned by this report.
     """
     if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 20:
         raise EvaluationError("k must be an integer between 1 and 20.")
@@ -70,6 +90,11 @@ def evaluate(
         raise EvaluationError("Corpus must contain documents.")
     if any(not isinstance(doc.id, str) or not doc.id.strip() for doc in documents):
         raise EvaluationError("Corpus document IDs must be nonempty strings.")
+    if any(
+        not isinstance(doc.title, str) or not isinstance(doc.body, str)
+        for doc in documents
+    ):
+        raise EvaluationError("Corpus document text must be strings.")
     known_ids = {document.id for document in documents}
     if len(known_ids) != len(documents):
         raise EvaluationError("Corpus contains duplicate document IDs.")
@@ -102,10 +127,45 @@ def evaluate(
         if not set(query.relevant_document_ids) <= known_ids:
             raise EvaluationError("Query gold IDs reference an unknown document.")
 
+    if prepared_retriever is not None and (
+        algorithm != "bm25" or configuration is not None or provider_factory is not None
+    ):
+        raise EvaluationError(
+            "A prepared retriever cannot be combined with runtime selection."
+        )
+    try:
+        index = prepared_retriever
+        if index is None:
+            index = prepare_retriever(
+                documents,
+                algorithm=algorithm,
+                configuration=configuration,
+                provider_factory=provider_factory,
+                fixture_dirs=fixture_dirs,
+            )
+        if not callable(getattr(index, "retrieve", None)):
+            raise EvaluationError("Evaluation requires a prepared retriever.")
+        if tuple(index.documents) != documents:
+            raise EvaluationError(
+                "Prepared retriever corpus does not match evaluation corpus."
+            )
+        metadata = deepcopy(index.evaluation_metadata)
+        if not isinstance(metadata, dict) or metadata.get("algorithm") not in (
+            "bm25",
+            "semantic",
+        ):
+            raise EvaluationError("Prepared retriever metadata is invalid.")
+    except (RetrievalError, EmbeddingError) as error:
+        raise EvaluationError(str(error)) from None
+    except (AttributeError, TypeError):
+        raise EvaluationError(
+            "Evaluation requires prepared corpus and algorithm metadata."
+        ) from None
+
     per_query: list[QueryEvaluation] = []
     for query in query_records:
         try:
-            hits = retrieve(documents, query.question, k=k)
+            hits = index.retrieve(query.question, k=k)
             ranked_ids = [hit["document_id"] for hit in hits]
             metrics = QueryMetrics(
                 precision_at_k=precision_at_k(
@@ -116,7 +176,7 @@ def evaluate(
                     ranked_ids, query.relevant_document_ids, k
                 ),
             )
-        except (RetrievalError, MetricsError) as error:
+        except (RetrievalError, EmbeddingError, MetricsError) as error:
             raise EvaluationError(str(error)) from None
         per_query.append(
             QueryEvaluation(
@@ -143,4 +203,5 @@ def evaluate(
         query_count=count,
         aggregate=aggregate,
         per_query=per_query,
+        retrieval_metadata=metadata,
     )

@@ -3,12 +3,20 @@
 import argparse
 import json
 import sys
+from collections.abc import Callable
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from rag_reliability_lab.dataset import DatasetError, load_dataset, load_documents
+from rag_reliability_lab.embeddings import EmbeddingError, EmbeddingProvider
 from rag_reliability_lab.evaluation import EvaluationError, evaluate
+from rag_reliability_lab.model_preparation import ModelPreparationError, prepare_model
 from rag_reliability_lab.reporting import ReportingError, serialize_report
 from rag_reliability_lab.retrieval import RetrievalError, retrieve
+from rag_reliability_lab.runtime import (
+    RetrievalConfiguration,
+    RuntimeConfigurationError,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -17,6 +25,10 @@ def _parser() -> argparse.ArgumentParser:
         description="Local retrieval over fictional cloud operations data.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    preparation = commands.add_parser(
+        "prepare-model", help="Prepare the pinned local model"
+    )
+    preparation.add_argument("--model-dir", type=Path, required=True)
     retrieval = commands.add_parser(
         "retrieve", help="Return ranked document IDs and scores"
     )
@@ -43,6 +55,16 @@ def _parser() -> argparse.ArgumentParser:
     evaluation.add_argument(
         "--overwrite", action="store_true", help="Allow replacing an existing report"
     )
+    for command in (retrieval, evaluation):
+        command.add_argument(
+            "--algorithm", choices=("bm25", "semantic"), default="bm25"
+        )
+        command.add_argument(
+            "--model-dir", type=Path, help="Prepared local semantic model"
+        )
+        command.add_argument(
+            "--cache-dir", type=Path, help="Opt-in document vector cache"
+        )
     return parser
 
 
@@ -50,9 +72,28 @@ class _OutputError(ValueError):
     """Safe report destination failure."""
 
 
-def _write_report(output: Path, text: str, data_dir: Path, overwrite: bool) -> None:
+def _write_report(
+    output: Path,
+    text: str,
+    data_dir: Path,
+    overwrite: bool,
+    *,
+    protected_dirs: tuple[Path, ...] = (),
+) -> None:
     try:
         destination = output.resolve()
+        for directory in protected_dirs:
+            if destination.is_relative_to(directory.resolve()):
+                raise _OutputError(
+                    "Report output must not replace model or cache resources."
+                )
+            # A hard link outside the directory can still overwrite a resource.
+            if output.exists() and directory.exists():
+                for resource in directory.rglob("*"):
+                    if resource.is_file() and output.samefile(resource):
+                        raise _OutputError(
+                            "Report output must not replace model or cache resources."
+                        )
         fixture_dirs = (
             data_dir,
             Path.cwd() / "data",
@@ -87,7 +128,11 @@ def _write_report(output: Path, text: str, data_dir: Path, overwrite: bool) -> N
         raise _OutputError("Cannot write report output.") from None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    provider_factory: Callable[[Path], EmbeddingProvider] | None = None,
+) -> int:
     """Run the CLI and return 0 on success, 1 on operation errors, 2 on usage errors.
 
     argv=None reads process arguments. Help returns 0. Expected parse failures
@@ -102,24 +147,82 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "evaluate" and args.overwrite and args.output is None:
         print("rag-lab: --overwrite requires --output.", file=sys.stderr)
         return 2
+    configuration = None
+    if args.command != "prepare-model":
+        try:
+            configuration = RetrievalConfiguration(
+                algorithm=args.algorithm,
+                model_dir=args.model_dir,
+                cache_dir=args.cache_dir,
+            )
+            if provider_factory is not None and args.algorithm != "semantic":
+                raise RuntimeConfigurationError(
+                    "Embedding providers require semantic retrieval."
+                )
+        except RuntimeConfigurationError as error:
+            print(f"rag-lab: {error}", file=sys.stderr)
+            return 2
     try:
-        if args.command == "retrieve":
+        if args.command == "prepare-model":
+            with redirect_stdout(sys.stderr):
+                manifest = prepare_model(args.model_dir)
+            output = (
+                json.dumps(
+                    manifest,
+                    sort_keys=True,
+                    indent=2,
+                    allow_nan=False,
+                )
+                + "\n"
+            )
+        elif args.command == "retrieve":
             documents = load_documents(args.data_dir)
-            results = retrieve(documents, args.query, k=args.k)
+            with redirect_stdout(sys.stderr):
+                results = retrieve(
+                    documents,
+                    args.query,
+                    k=args.k,
+                    configuration=configuration,
+                    provider_factory=provider_factory,
+                    fixture_dirs=(args.data_dir,),
+                )
             output = (
                 json.dumps(results, sort_keys=True, indent=2, allow_nan=False) + "\n"
             )
         else:
             documents, queries = load_dataset(args.data_dir)
-            output = serialize_report(evaluate(documents, queries, k=args.k))
+            with redirect_stdout(sys.stderr):
+                output = serialize_report(
+                    evaluate(
+                        documents,
+                        queries,
+                        k=args.k,
+                        configuration=configuration,
+                        provider_factory=provider_factory,
+                        fixture_dirs=(args.data_dir,),
+                    )
+                )
             if args.output is not None:
-                _write_report(args.output, output, args.data_dir, args.overwrite)
+                protected = tuple(
+                    path
+                    for path in (configuration.model_dir, configuration.cache_dir)
+                    if path is not None
+                )
+                _write_report(
+                    args.output,
+                    output,
+                    args.data_dir,
+                    args.overwrite,
+                    protected_dirs=protected,
+                )
                 return 0
     except (
         DatasetError,
         RetrievalError,
         EvaluationError,
+        EmbeddingError,
         ReportingError,
+        ModelPreparationError,
         _OutputError,
     ) as error:
         print(f"rag-lab: {error}", file=sys.stderr)

@@ -1,8 +1,8 @@
 # Security
 
-RAG Reliability Lab v0.1.0 is an experimental, non-production retrieval lab.
-Input validation, safe error handling, and local-only application behavior have
-passed automated verification. This does not establish production security
+RAG Reliability Lab is an experimental, non-production retrieval lab.
+For v0.1.0, input validation, safe error handling and local-only application
+behavior passed automated verification. This does not establish production security
 assurance. The project provides no production support or security response-time
 guarantee.
 
@@ -10,7 +10,9 @@ The checked-in corpus and relevance judgments are fictional evaluation material.
 The application has no live cloud integrations, provider accounts, remote search,
 or LLM calls. It does not need API tokens to retrieve or evaluate local data.
 Dependency installation and CI do download tools/packages; this is separate
-from the local application data path. Do not add real customer information,
+from the local application data path. Explicit `prepare-model` also downloads the
+fixed public model at its pinned revision. Retrieval/evaluation load prepared
+local files only and never prepare or download weights. Do not add real customer information,
 proprietary runbooks, credentials, or provider identifiers to fixtures or reports.
 
 The HTTP API is intended for loopback use only. Follow the launch command in
@@ -18,6 +20,23 @@ The HTTP API is intended for loopback use only. Follow the launch command in
 accounts or production access-control system. Do not expose it as a public
 service or use it to host sensitive documents. CLI report export writes local
 files only when explicitly requested; keep generated reports under `reports/`.
+
+Optional semantic dependencies are larger than the base stack. The adapter uses
+safetensors, disables remote code and fixes model/settings, but these choices do
+not establish dependency or model supply-chain assurance. Prepared-file hashes
+detect changes relative to the local manifest; they are not an independent
+signature or proof that model files are trustworthy. Use trusted local storage.
+Model/cache location checks reject links and protected-directory overlap.
+
+Opt-in caches contain document vectors and model/runtime identity, not query
+vectors or raw document bodies. Vectors can still encode information about text;
+treat caches and reports as sensitive if using your own corpus. Reports include
+query text, titles and gold IDs; host-path omission does not anonymize content.
+Keep model/cache directories separate from fixtures, and stop callers before cache
+removal. Report overwrite permission cannot replace fixtures or configured model/
+cache resources. API requests select only enabled algorithms; resource paths,
+model IDs/revisions and cache controls are server-owned. No public hosting,
+authentication or multi-tenant security guarantee is provided.
 
 ## Reporting a suspected vulnerability
 

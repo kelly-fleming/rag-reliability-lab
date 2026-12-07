@@ -1,7 +1,8 @@
 """Narrow regression contracts, not a general prompt-injection defense claim.
 
-The application retrieves text and does not call a model. Injection-like prose
-must remain data; these cases do not establish safety for an LLM application.
+The application retrieves text without generating answers. These cases exercise
+BM25; optional embedding models only support ranking. Injection-like prose must
+remain data; these cases do not establish safety for an LLM application.
 """
 
 import copy
