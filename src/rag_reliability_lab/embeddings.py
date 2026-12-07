@@ -23,7 +23,9 @@ class EmbeddingProvider(Protocol):
         ...
 
 
-def validate_vector(values: Sequence[float], *, dimension: int | None = None) -> tuple[float, ...]:
+def validate_vector(
+    values: Sequence[float], *, dimension: int | None = None
+) -> tuple[float, ...]:
     """Return a finite, nonzero numeric vector with an optional fixed dimension."""
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         raise EmbeddingError("Embedding vector must be a sequence of numbers.")
@@ -38,7 +40,9 @@ def validate_vector(values: Sequence[float], *, dimension: int | None = None) ->
         try:
             component = float(value)
         except (OverflowError, ValueError):
-            raise EmbeddingError("Embedding components must be finite numbers.") from None
+            raise EmbeddingError(
+                "Embedding components must be finite numbers."
+            ) from None
         if not math.isfinite(component):
             raise EmbeddingError("Embedding components must be finite numbers.")
         result.append(component)
