@@ -76,6 +76,8 @@ def test_provider_failure_does_not_leak_sensitive_exception():
         def encode(self, texts):
             raise RuntimeError("hidden/private/path")
 
-    with pytest.raises(EmbeddingError, match="Local embedding provider failed") as error:
+    with pytest.raises(
+        EmbeddingError, match="Local embedding provider failed"
+    ) as error:
         encode_validated(Broken(), ["one"])
     assert "hidden/private/path" not in str(error.value)
