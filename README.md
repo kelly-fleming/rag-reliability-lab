@@ -1,9 +1,9 @@
 # RAG Reliability Lab
 
 [![CI](https://github.com/kelly-fleming/rag-reliability-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kelly-fleming/rag-reliability-lab/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kelly-fleming/rag-reliability-lab)](https://github.com/kelly-fleming/rag-reliability-lab/releases/latest)
 
-Release: **0.3.0 - 2026-12-14**.
-See [release notes](CHANGELOG.md).
+See the [changelog](CHANGELOG.md) for version history and technical changes.
 
 RAG Reliability Lab is a local, retrieval-only lab for comparing BM25,
 semantic, and hybrid retrieval against independent relevance judgments. It
@@ -17,6 +17,47 @@ pinned local CPU embedding model. Hybrid retrieval combines BM25 and semantic
 rankings using Reciprocal Rank Fusion (RRF). Both model-backed modes use explicit
 model preparation, offline inference, and an optional shared document-vector
 cache.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    CLI["Command-line interface"] --> CORE["Shared retrieval and evaluation services"]
+    API["FastAPI"] --> CORE
+
+    DATA[("Fictional document corpus")] --> CORE
+
+    CORE --> B["BM25 index<br/>Lexical retrieval"]
+    CORE --> S["Semantic index<br/>Cosine similarity"]
+
+    MODEL["Pinned MiniLM model<br/>Local CPU inference"] --> EMB["Embedding provider"]
+    EMB --> S
+    CACHE[("Optional document-vector cache")] <--> S
+
+    B --> F["Reciprocal Rank Fusion<br/>Hybrid retrieval"]
+    S --> F
+
+    B --> R["Ranked document results"]
+    S --> R
+    F --> R
+
+    R --> E["Evaluation"]
+    GOLD["Independent relevance judgments"] --> E
+    E --> M["Precision@K · Recall@K · MRR"]
+    M --> JSON["Versioned JSON reports<br/>Metrics and provenance"]
+
+    classDef lexical fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef semantic fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef fusion fill:#fce7f3,stroke:#db2777,color:#831843
+    classDef evaluation fill:#dcfce7,stroke:#16a34a,color:#14532d
+
+    class B lexical
+    class S,MODEL,EMB,CACHE semantic
+    class F fusion
+    class E,GOLD,M,JSON evaluation
+```
+
+*The shared retrieval and evaluation architecture supports independent BM25, semantic, and hybrid retrieval strategies using a common document corpus and independently authored relevance judgments. Evaluation measures retrieval quality rather than generated answer accuracy.*
 
 ## Docker quickstart
 
