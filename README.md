@@ -2,25 +2,21 @@
 
 [![CI](https://github.com/kelly-fleming/rag-reliability-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kelly-fleming/rag-reliability-lab/actions/workflows/ci.yml)
 
-Release: **0.2.0 - 2026-12-07**.
+Release: **0.3.0 - 2026-12-14**.
 See [release notes](CHANGELOG.md).
 
-RAG Reliability Lab is a local, retrieval-only lab for experimenting with BM25
-and independent relevance judgments. It ranks documents; it does not generate
-answers or measure answer grounding. No LLM, embeddings, cloud resources, or
-credentials are required to use the installed application.
+RAG Reliability Lab is a local, retrieval-only lab for comparing BM25,
+semantic, and hybrid retrieval against independent relevance judgments. It
+does not generate answers or measure answer grounding. The fixtures describe
+fictional cloud operations, so every workflow runs without Azure infrastructure
+or cloud credentials.
 
-Implemented source includes strict fixture loading, shared ASCII tokenization,
-BM25 ranking, Precision@K/Recall@K/MRR@K evaluation, a CLI, a local FastAPI API,
-and algorithm-specific JSON reports. Optional local semantic retrieval uses a
-pinned CPU embedding model, explicit preparation, offline inference, and opt-in
-document-vector caching. Semantic CLI/API evaluation reports capture model and
-runtime provenance in schema 2; default BM25 retains schema 1.
-
-Local Docker verification covers the test suite, lint, formatting, package
-builds, BM25 CLI/API behavior, and real-model semantic retrieval/evaluation with
-cache and interface parity. No real-world benchmark quality or throughput
-claim is made.
+The CLI and local FastAPI API share retrieval, Precision@K/Recall@K/MRR@K
+evaluation, and JSON reporting. BM25 is the default. Semantic retrieval uses a
+pinned local CPU embedding model. Hybrid retrieval combines BM25 and semantic
+rankings using Reciprocal Rank Fusion (RRF). Both model-backed modes use explicit
+model preparation, offline inference, and an optional shared document-vector
+cache.
 
 ## Docker quickstart
 
@@ -55,13 +51,13 @@ and starts the API only after preparation succeeds:
 ```bash
 docker compose --profile semantic up --build -d --wait semantic-api
 docker compose exec semantic-api rag-lab retrieve --algorithm semantic --model-dir /models/minilm --query "backup retention" --k 5
-docker compose exec semantic-api rag-lab evaluate --algorithm semantic --model-dir /models/minilm --cache-dir /cache/vectors --k 5
+docker compose exec semantic-api rag-lab evaluate --algorithm hybrid --model-dir /models/minilm --cache-dir /cache/vectors --k 5
 python tests/docker_semantic_smoke.py
 ```
 
-Open `http://127.0.0.1:8001/docs` and select `"algorithm":"semantic"` in a
-retrieve/evaluate request. BM25 remains the default on both servers. Only the
-preparation service enables downloads; HTTP requests stay offline. The semantic
+Open `http://127.0.0.1:8001/docs` and select `"algorithm":"semantic"` or
+`"algorithm":"hybrid"` in a retrieve or evaluate request. BM25 remains the default
+on both servers. Model downloads happen in the preparation service. The semantic
 API runs with offline settings, read-only model storage, an explicit writable document-vector cache,
 a read-only root filesystem, and an unprivileged user. OpenMP, MKL and OpenBLAS
 thread counts are set to two for this local demonstration. The `semantic-models`
@@ -145,13 +141,13 @@ uv run --locked --extra semantic rag-lab evaluate --algorithm semantic --model-d
 ```
 
 In PowerShell use `$env:HF_HUB_OFFLINE = "1"` and
-`$env:TRANSFORMERS_OFFLINE = "1"` instead of `export`. Semantic requests require
-`--model-dir`; `--model-dir` and `--cache-dir` are rejected on BM25. Document text
-is exactly title, two newlines and body; tags are excluded. Text beyond the
+`$env:TRANSFORMERS_OFFLINE = "1"` instead of `export`. Semantic and hybrid
+requests require `--model-dir`. BM25 uses only the fixture data. The embedding
+input is the title, two newlines and the body. Text beyond the
 256-wordpiece sequence limit is truncated, so later evidence can be lost.
 Only positive cosine matches are returned, with document-ID ordering for ties.
 
-Caching is opt-in: append `--cache-dir .rag-cache` to a semantic command to cache
+Append `--cache-dir .rag-cache` to a semantic or hybrid command to share cached
 document vectors. A warm cache avoids document encoding, but still needs valid
 model files, installed semantic dependencies and query encoding. Query vectors
 are never cached. Cache identity includes ordered document IDs/exact text,
@@ -162,20 +158,24 @@ symbolic links or junctions. Stop callers before deleting `.rag-cache` to reclai
 space; it is recreated on the next opted-in call. Model/cache directories and
 generated reports are ignored artifacts and must stay out of commits.
 
-To compare the algorithms, use two independent commands with identical data/k:
+Select hybrid explicitly with the same local model. To compare rankings, evaluate
+all three algorithms with the same fixture directory and cutoff.
 
 ```bash
+uv run --locked --extra semantic rag-lab retrieve --algorithm hybrid --model-dir .rag-models/minilm --query "backup retention" --k 5
 uv run --locked rag-lab evaluate --algorithm bm25 --data-dir data --k 5 --output reports/bm25.json
 uv run --locked --extra semantic rag-lab evaluate --algorithm semantic --model-dir .rag-models/minilm --data-dir data --k 5 --output reports/semantic-comparison.json
+uv run --locked --extra semantic rag-lab evaluate --algorithm hybrid --model-dir .rag-models/minilm --data-dir data --k 5 --output reports/hybrid.json
 ```
 
-Compare macro metrics and per-query rankings after reviewing relevance labels;
-raw BM25 and cosine scores have different scales. Schema 1 contains BM25
-parameters; schema 2 adds the ordered corpus fingerprint and actual embedding
-provenance, including `provider_kind` to identify test fixtures. Reports omit
-paths, timestamps, query vectors and cache-hit state. Real-model floating-point
-results may differ across runtimes/hardware; no cross-machine byte identity or
-real-world quality is implied. See [metrics](docs/METRICS.md).
+Hybrid fuses up to 20 positive hits from each component before applying the
+requested cutoff. Schema 1 records BM25 parameters. Schema 2 records semantic
+parameters and embedding provenance. Schema 3 records fusion settings and both
+component parameter sets alongside embedding provenance. Reports omit paths,
+timestamps, query vectors and cache-hit state. Real-model floating-point results
+can vary across runtimes and hardware, so there is no cross-machine byte
+identity guarantee. See the [three-way comparison](docs/VALIDATION.md#compare-bm25-semantic-and-hybrid)
+and [metric definitions](docs/METRICS.md).
 
 ## Local API
 
@@ -189,11 +189,11 @@ with `{"k":5}`. `GET /health` reports process liveness without loading data.
 The API uses the same core services as the CLI; see [API details](docs/API.md)
 for strict payload rules, safe errors, and server-controlled dataset paths.
 
-For semantic API requests on the host Python environment, prepare the model and
+For semantic or hybrid API requests on the host, prepare the model and
 set `RAG_LAB_MODEL_DIR=.rag-models/minilm` before launching Uvicorn. Optionally set
-`RAG_LAB_CACHE_DIR=.rag-cache`. Send `"algorithm":"semantic"` in either POST
-payload. Configuration is captured at startup; health and BM25 do not load a
-model. Requests cannot choose paths, model revisions, downloads or cache controls.
+`RAG_LAB_CACHE_DIR=.rag-cache`. Send `"algorithm":"semantic"` or
+`"algorithm":"hybrid"` in either POST payload. Configuration is captured at
+startup, and the server owns paths, model revisions, downloads and cache controls.
 The Docker quickstart remains the lightweight BM25 demonstration.
 
 ## Data and interpretation
@@ -207,7 +207,7 @@ Read the [dataset and relevance rationales](docs/DATASET.md),
 [metric definitions and limitations](docs/METRICS.md), and
 [architecture](docs/ARCHITECTURE.md).
 Retrieval relevance does not establish factual correctness, safe operational
-guidance, or the quality of a generated answer. BM25 and cosine scores are ranking signals,
+guidance, or the quality of a generated answer. BM25, cosine, and RRF scores are ranking signals,
 not probabilities or confidence estimates.
 
 ## Validation
@@ -221,10 +221,6 @@ uv run --locked ruff format --check .
 uv run --locked pytest -q
 ```
 
-The local v0.2.0 checks include Docker CLI/API verification. Follow the
-[validation guide](docs/VALIDATION.md) to reproduce the checks. For dataset
-comparisons, run evaluation and review the gold labels; report observed results
-with the evaluated version and configuration.
-The validation guide includes lock generation/review, clean base/extra installs,
-package builds, container restart checks and an optional real-model offline
-procedure. This local lab provides no production-readiness assurance.
+The [validation guide](docs/VALIDATION.md) covers locked base and semantic
+installs, package builds, Docker CLI/API verification, and the optional
+real-model comparison. This local lab provides no production-readiness assurance.

@@ -185,6 +185,8 @@ def test_configured_health_and_bm25_do_no_model_work(resources, monkeypatch):
         ("revision", "private-revision"),
         ("download", True),
         ("cache", True),
+        ("candidate_depth", 5),
+        ("rank_constant", 1),
     ],
 )
 def test_strict_selection_and_forbidden_controls(
@@ -196,6 +198,8 @@ def test_strict_selection_and_forbidden_controls(
     monkeypatch.setattr(api, "load_documents", forbidden)
     monkeypatch.setattr(api, "load_dataset", forbidden)
     payload = {field: value}
+    if field != "algorithm":
+        payload["algorithm"] = "hybrid"
     if route == "/retrieve":
         payload["query"] = "backup"
     with TestClient(api.create_app(tmp_path)) as client:
@@ -206,14 +210,19 @@ def test_strict_selection_and_forbidden_controls(
 
 @pytest.mark.parametrize("route", ["/retrieve", "/evaluate"])
 @pytest.mark.parametrize(
-    "failure", ["disabled", "missing-model", "missing-extra", "cache"]
+    "failure", ["disabled", "missing-model", "corrupt-model", "missing-extra", "cache"]
 )
-def test_semantic_unavailable_is_safe(resources, monkeypatch, route, failure):
+@pytest.mark.parametrize("algorithm", ["semantic", "hybrid"])
+def test_model_backed_unavailable_is_safe(
+    resources, monkeypatch, route, failure, algorithm
+):
     data, model = resources
     config = None if failure == "disabled" else configuration(model)
     factory = Provider
     if failure == "missing-model":
         config = configuration(model.parent / "private-missing-model")
+    elif failure == "corrupt-model":
+        (model / "model.safetensors").write_bytes(b"corrupt")
     elif failure == "missing-extra":
         from rag_reliability_lab import sentence_transformer_adapter as adapter
 
@@ -233,18 +242,20 @@ def test_semantic_unavailable_is_safe(resources, monkeypatch, route, failure):
             provider_factory=factory,
         )
     ) as client:
-        payload = {"algorithm": "semantic"}
+        payload = {"algorithm": algorithm}
         if route == "/retrieve":
             payload["query"] = "backup"
         response = client.post(route, json=payload)
         assert response.status_code == 503
-        assert response.json() == {"detail": "Semantic retrieval is unavailable."}
+        assert response.json() == {
+            "detail": f"{algorithm.capitalize()} retrieval is unavailable."
+        }
 
 
 @pytest.mark.parametrize(
     "route,target", [("/retrieve", "retrieve"), ("/evaluate", "evaluate")]
 )
-@pytest.mark.parametrize("algorithm", ["bm25", "semantic"])
+@pytest.mark.parametrize("algorithm", ["bm25", "semantic", "hybrid"])
 def test_unexpected_failure_is_generic_500(
     resources, monkeypatch, route, target, algorithm, caplog
 ):
@@ -269,7 +280,10 @@ def test_unexpected_failure_is_generic_500(
     assert "secret traceback details" not in caplog.text
 
 
-def test_environment_is_captured_once_without_model_loading(resources, monkeypatch):
+@pytest.mark.parametrize("algorithm", ["semantic", "hybrid"])
+def test_environment_is_captured_once_without_model_loading(
+    resources, monkeypatch, algorithm
+):
     data, model = resources
     providers = []
 
@@ -288,7 +302,7 @@ def test_environment_is_captured_once_without_model_loading(resources, monkeypat
         assert client.get("/health").status_code == 200
         assert providers == []
         assert (
-            client.post("/evaluate", json={"algorithm": "semantic"}).status_code == 200
+            client.post("/evaluate", json={"algorithm": algorithm}).status_code == 200
         )
     assert providers == [model]
     assert list(cache.glob("*.json"))

@@ -21,7 +21,7 @@ accounts or production access-control system. Do not expose it as a public
 service or use it to host sensitive documents. CLI report export writes local
 files only when explicitly requested; keep generated reports under `reports/`.
 
-Optional semantic dependencies are larger than the base stack. The adapter uses
+Semantic and hybrid retrieval share the optional model dependencies. The adapter uses
 safetensors, disables remote code and fixes model/settings, but these choices do
 not establish dependency or model supply-chain assurance. Prepared-file hashes
 detect changes relative to the local manifest; they are not an independent

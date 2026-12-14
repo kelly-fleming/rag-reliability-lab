@@ -4,8 +4,9 @@ import logging
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,7 +18,7 @@ from rag_reliability_lab.dataset import DatasetError, load_dataset, load_documen
 from rag_reliability_lab.embeddings import EmbeddingError, EmbeddingProvider
 from rag_reliability_lab.evaluation import EvaluationError, evaluate
 from rag_reliability_lab.reporting import ReportingError, serialize_report
-from rag_reliability_lab.retrieval import RetrievalError, retrieve
+from rag_reliability_lab.retrieval import Algorithm, RetrievalError, retrieve
 from rag_reliability_lab.runtime import RetrievalConfiguration
 
 Limit = Annotated[int, Field(strict=True, ge=1, le=20)]
@@ -40,9 +41,10 @@ def _operation_errors(algorithm: str, operation: str) -> Iterator[None]:
             status_code=500, detail="Cannot serialize evaluation report."
         ) from None
     except (EvaluationError, RetrievalError, EmbeddingError):
-        if algorithm == "semantic":
+        if algorithm != "bm25":
             raise HTTPException(
-                status_code=503, detail="Semantic retrieval is unavailable."
+                status_code=503,
+                detail=f"{algorithm.capitalize()} retrieval is unavailable.",
             ) from None
         raise HTTPException(
             status_code=422, detail=f"Cannot {operation} with the supplied inputs."
@@ -58,7 +60,7 @@ class RetrieveRequest(BaseModel):
 
     query: Annotated[str, Field(strict=True, min_length=1, max_length=500)]
     k: Limit = 5
-    algorithm: Literal["bm25", "semantic"] = "bm25"
+    algorithm: Algorithm = "bm25"
 
     @field_validator("query")
     @classmethod
@@ -72,7 +74,7 @@ class EvaluateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     k: Limit = 5
-    algorithm: Literal["bm25", "semantic"] = "bm25"
+    algorithm: Algorithm = "bm25"
 
 
 def create_app(
@@ -121,10 +123,11 @@ def create_app(
             return {}
         if semantic_configuration is None:
             raise HTTPException(
-                status_code=503, detail="Semantic retrieval is unavailable."
+                status_code=503,
+                detail=f"{algorithm.capitalize()} retrieval is unavailable.",
             )
         return {
-            "configuration": semantic_configuration,
+            "configuration": replace(semantic_configuration, algorithm=algorithm),
             "provider_factory": provider_factory,
             "fixture_dirs": (directory,),
         }

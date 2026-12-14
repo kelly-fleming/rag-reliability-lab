@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 - 2026-12-14
+
+### Added
+
+- Hybrid retrieval combines BM25 and optional local semantic retrieval using
+  Reciprocal Rank Fusion. Select it from the existing CLI and HTTP endpoints
+  with the same prepared MiniLM model and document-vector cache.
+- Hybrid evaluation uses schema 3 to record fusion settings, both component
+  parameter sets, corpus fingerprint, and embedding provenance. Default BM25
+  and schema-1 reporting remain available, along with semantic schema 2.
+- Reproducible comparisons of BM25, semantic, and hybrid at k=1, 5, and 20, plus
+  deterministic fixtures and real-model Docker checks.
+
+### Limitations
+
+- Retrieval only, with no answer generation or answer-grounding evaluation.
+  Fusion scores are ranking signals and are not calibrated confidence values.
+- Fusion considers the first 20 positive candidates from each component.
+  Synthetic fixtures and authored labels do not establish real-world quality,
+  security or production readiness.
+
 ## 0.2.0 - 2026-12-07
 
 ### Added

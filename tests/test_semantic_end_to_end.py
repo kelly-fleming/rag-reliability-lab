@@ -4,6 +4,7 @@ import builtins
 import json
 import socket
 import sys
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from rag_reliability_lab import api, cli
 from rag_reliability_lab.dataset import load_dataset
 from rag_reliability_lab.evaluation import evaluate
-from rag_reliability_lab.reporting import serialize_report
+from rag_reliability_lab.reporting import ReportingError, serialize_report
 from rag_reliability_lab.retrieval import prepare_retriever
 from rag_reliability_lab.runtime import RetrievalConfiguration
 
@@ -43,11 +44,14 @@ def no_optional_imports(monkeypatch):
     return attempted
 
 
+@pytest.mark.parametrize(("algorithm", "schema"), [("semantic", "2"), ("hybrid", "3")])
 def test_prepared_cache_and_cli_api_report_parity(
     semantic_resources,
     semantic_provider_factory,
     no_optional_imports,
     capsys,
+    algorithm,
+    schema,
 ):
     data, model, cache = semantic_resources
     factory, providers = semantic_provider_factory
@@ -59,7 +63,7 @@ def test_prepared_cache_and_cli_api_report_parity(
         if path.is_file()
     }
     config = RetrievalConfiguration(
-        algorithm="semantic", model_dir=model, cache_dir=cache
+        algorithm=algorithm, model_dir=model, cache_dir=cache
     )
     assert not cache.exists()
     reports = []
@@ -74,7 +78,9 @@ def test_prepared_cache_and_cli_api_report_parity(
         assert len(provider.calls) == (1 if cold else 0)
         hits = index.retrieve("vehicle", k=2)
         assert [hit["document_id"] for hit in hits] == ["doc-001", "doc-002"]
-        assert [hit["score"] for hit in hits] == [1.0, 1.0]
+        assert [hit["score"] for hit in hits] == (
+            [1.0, 1.0] if algorithm == "semantic" else [1 / 61, 1 / 62]
+        )
         result = evaluate(documents, queries, k=2, prepared_retriever=index)
         assert [row["query_id"] for row in result["per_query"]] == [
             "q-003",
@@ -92,15 +98,34 @@ def test_prepared_cache_and_cli_api_report_parity(
     assert reports[0] == reports[1]
     assert len(list(cache.glob("*.json"))) == 1
     expected = json.loads(reports[0])
-    assert expected["schema_version"] == "2"
+    assert expected["schema_version"] == schema
     assert expected["embedding_provenance"]["provider_kind"] == "test-fixture"
+    if algorithm == "hybrid":
+        assert expected["algorithm_parameters"] == {
+            "fusion": "rrf",
+            "rank_constant": 60,
+            "candidate_depth": 20,
+            "tie_breaker": "document_id",
+        }
+        assert expected["component_parameters"] == {
+            "bm25": {"k1": 1.5, "b": 0.75},
+            "semantic": {
+                "similarity": "cosine",
+                "positive_scores_only": True,
+                "tie_breaker": "document_id",
+            },
+        }
+        assert (
+            expected["corpus_fingerprint"]
+            == index.evaluation_metadata["corpus_fingerprint"]
+        )
     assert "query_vectors" not in reports[0]
 
     args = [
         "--data-dir",
         str(data),
         "--algorithm",
-        "semantic",
+        algorithm,
         "--model-dir",
         str(model),
         "--cache-dir",
@@ -121,16 +146,16 @@ def test_prepared_cache_and_cli_api_report_parity(
     with TestClient(
         api.create_app(
             data,
-            semantic_configuration=config,
+            semantic_configuration=replace(config, algorithm="semantic"),
             provider_factory=factory,
         )
     ) as client:
-        response = client.post("/evaluate", json={"algorithm": "semantic", "k": 2})
+        response = client.post("/evaluate", json={"algorithm": algorithm, "k": 2})
         assert response.status_code == 200
         assert response.text == reports[0]
         assert len(providers[-1].calls) == 3
         response = client.post(
-            "/retrieve", json={"algorithm": "semantic", "query": "vehicle", "k": 2}
+            "/retrieve", json={"algorithm": algorithm, "query": "vehicle", "k": 2}
         )
         assert response.status_code == 200
         assert response.json() == hits
@@ -138,6 +163,57 @@ def test_prepared_cache_and_cli_api_report_parity(
     assert len(providers) == 6
     assert no_optional_imports == []
     assert all(path.read_bytes() == contents for path, contents in before.items())
+
+
+@pytest.mark.parametrize("first", ["semantic", "hybrid"])
+def test_semantic_and_hybrid_share_cache_identity_and_provenance(
+    semantic_resources, semantic_provider_factory, first
+):
+    data, model, cache = semantic_resources
+    factory, providers = semantic_provider_factory
+    documents, queries = load_dataset(data)
+    config = RetrievalConfiguration(algorithm=first, model_dir=model, cache_dir=cache)
+    other = "hybrid" if first == "semantic" else "semantic"
+
+    reports = {}
+    for selection in (config, replace(config, algorithm=other)):
+        index = prepare_retriever(
+            iter(documents), configuration=selection, provider_factory=factory
+        )
+        reports[selection.algorithm] = json.loads(
+            serialize_report(evaluate(documents, queries, prepared_retriever=index))
+        )
+    assert providers[0].calls[1:] == providers[1].calls
+    assert len(providers[1].calls) == len(queries)
+    assert len(list(cache.glob("*.json"))) == 1
+    for field in ("corpus_fingerprint", "embedding_provenance"):
+        assert reports["semantic"][field] == reports["hybrid"][field]
+
+
+@pytest.mark.parametrize("damage", ["fusion", "bm25", "semantic", "missing"])
+def test_schema_three_rejects_invalid_fusion_and_component_metadata(
+    semantic_resources, semantic_provider_factory, damage
+):
+    data, model, _ = semantic_resources
+    factory, _ = semantic_provider_factory
+    documents, queries = load_dataset(data)
+    result = evaluate(
+        documents,
+        queries,
+        configuration=RetrievalConfiguration(algorithm="hybrid", model_dir=model),
+        provider_factory=factory,
+    )
+    metadata = result["retrieval_metadata"]
+    if damage == "fusion":
+        metadata["algorithm_parameters"]["candidate_depth"] = 5
+    elif damage == "bm25":
+        metadata["component_parameters"]["bm25"]["k1"] = True
+    elif damage == "semantic":
+        metadata["component_parameters"]["semantic"]["positive_scores_only"] = 1
+    else:
+        del metadata["component_parameters"]
+    with pytest.raises(ReportingError):
+        serialize_report(result)
 
 
 def test_disabled_cache_uses_shared_provider_without_optional_imports(
@@ -162,10 +238,12 @@ def test_disabled_cache_uses_shared_provider_without_optional_imports(
     assert no_optional_imports == []
 
 
+@pytest.mark.parametrize("algorithm", ["semantic", "hybrid"])
 def test_missing_extra_fails_without_loading_optional_modules(
     semantic_resources,
     monkeypatch,
     capsys,
+    algorithm,
 ):
     from rag_reliability_lab import sentence_transformer_adapter as adapter
 
@@ -186,7 +264,7 @@ def test_missing_extra_fails_without_loading_optional_modules(
                 "--data-dir",
                 str(data),
                 "--algorithm",
-                "semantic",
+                algorithm,
                 "--model-dir",
                 str(model),
             ]
@@ -205,9 +283,11 @@ def test_missing_extra_fails_without_loading_optional_modules(
             ),
         )
     ) as client:
-        response = client.post("/evaluate", json={"algorithm": "semantic"})
+        response = client.post("/evaluate", json={"algorithm": algorithm})
         assert response.status_code == 503
-        assert response.json() == {"detail": "Semantic retrieval is unavailable."}
+        assert response.json() == {
+            "detail": f"{algorithm.capitalize()} retrieval is unavailable."
+        }
     assert not cache.exists()
 
 

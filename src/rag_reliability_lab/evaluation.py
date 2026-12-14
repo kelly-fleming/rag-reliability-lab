@@ -16,6 +16,7 @@ from rag_reliability_lab.metrics import (
 )
 from rag_reliability_lab.models import Document, EvaluationQuery
 from rag_reliability_lab.retrieval import (
+    ALGORITHMS,
     PreparedRetriever,
     RetrievalError,
     RetrievalResult,
@@ -150,9 +151,9 @@ def evaluate(
                 "Prepared retriever corpus does not match evaluation corpus."
             )
         metadata = deepcopy(index.evaluation_metadata)
-        if not isinstance(metadata, dict) or metadata.get("algorithm") not in (
-            "bm25",
-            "semantic",
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("algorithm") not in ALGORITHMS
         ):
             raise EvaluationError("Prepared retriever metadata is invalid.")
     except (RetrievalError, EmbeddingError) as error:

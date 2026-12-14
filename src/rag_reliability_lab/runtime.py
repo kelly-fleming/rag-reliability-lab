@@ -7,6 +7,7 @@ from pathlib import Path
 from rag_reliability_lab.embeddings import EmbeddingError, EmbeddingProvider
 from rag_reliability_lab.models import Document
 from rag_reliability_lab.retrieval import (
+    ALGORITHMS,
     BM25Retriever,
     PreparedRetriever,
     RetrievalError,
@@ -26,20 +27,17 @@ class RetrievalConfiguration:
     cache_dir: Path | str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.algorithm, str) or self.algorithm not in (
-            "bm25",
-            "semantic",
-        ):
+        if not isinstance(self.algorithm, str) or self.algorithm not in ALGORITHMS:
             raise RuntimeConfigurationError("Unsupported retrieval algorithm.")
         if self.algorithm == "bm25" and (
             self.model_dir is not None or self.cache_dir is not None
         ):
             raise RuntimeConfigurationError(
-                "Model and cache directories require semantic retrieval."
+                "Model and cache directories require semantic or hybrid retrieval."
             )
-        if self.algorithm == "semantic" and self.model_dir is None:
+        if self.algorithm != "bm25" and self.model_dir is None:
             raise RuntimeConfigurationError(
-                "Semantic retrieval requires a prepared model directory."
+                f"{self.algorithm.capitalize()} retrieval requires a prepared model directory."
             )
         for name in ("model_dir", "cache_dir"):
             value = getattr(self, name)
@@ -73,7 +71,7 @@ def build_retriever(
     provider_factory: Callable[[Path], EmbeddingProvider] | None = None,
     fixture_dirs: Sequence[Path | str] = (),
 ) -> PreparedRetriever:
-    """Build one owned index; semantic resource errors never trigger fallback.
+    """Build a prepared retriever with an owned corpus and explicit resources.
 
     A supplied provider factory is explicit dependency injection, including test
     fixtures. It does not bypass prepared-model integrity or cache protections.
@@ -85,12 +83,13 @@ def build_retriever(
     if config.algorithm == "bm25":
         if provider_factory is not None:
             raise RuntimeConfigurationError(
-                "Embedding providers require semantic retrieval."
+                "Embedding providers require semantic or hybrid retrieval."
             )
         return BM25Retriever(corpus)
     if provider_factory is not None and not callable(provider_factory):
         raise RuntimeConfigurationError("Embedding provider factory must be callable.")
 
+    bm25 = BM25Retriever(corpus) if config.algorithm == "hybrid" else None
     from rag_reliability_lab.model_preparation import validate_prepared_model
     from rag_reliability_lab.semantic import SemanticError, SemanticRetriever
     from rag_reliability_lab.vector_cache import DocumentVectorCache
@@ -114,4 +113,12 @@ def build_retriever(
         raise
     except Exception:
         raise SemanticError("Embedding provider construction failed.") from None
-    return SemanticRetriever(corpus, provider=provider, cache=cache)
+    semantic = SemanticRetriever(
+        corpus if bm25 is None else bm25.documents, provider=provider, cache=cache
+    )
+    if bm25 is None:
+        return semantic
+
+    from rag_reliability_lab.hybrid import HybridRetriever
+
+    return HybridRetriever(bm25, semantic)

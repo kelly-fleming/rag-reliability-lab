@@ -54,7 +54,7 @@ def test_current_answer_limits_and_historical_release_limits():
     assert historical, "Preserve the historical v0.1.0 release entry"
     historical_notes = " ".join(historical.group(1).split())
     assert "retrieval-only" in readme
-    assert "it does not generate answers or measure answer grounding" in readme
+    assert "does not generate answers or measure answer grounding" in readme
     assert (
         "no LLM answer generation, embeddings, live cloud integrations"
         in historical_notes
@@ -73,7 +73,9 @@ def test_current_release_describes_optional_semantics_and_substantive_limits():
     )
     assert current
     notes = " ".join(current.group(1).split())
-    assert "Optional local semantic retrieval" in notes
+    assert "optional local semantic retrieval" in notes
+    assert "Hybrid retrieval" in notes and "Reciprocal Rank Fusion" in notes
+    assert "schema 3" in notes
     assert "Default BM25 and schema-1 reporting remain available" in notes
     assert "no answer generation or answer-grounding evaluation" in notes
     assert "not calibrated confidence" in notes

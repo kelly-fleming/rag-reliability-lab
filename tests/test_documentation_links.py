@@ -102,6 +102,18 @@ def test_validation_separates_installation_fixtures_and_real_model_procedures():
     assert "Dependency and tool installation can access package servers" in prose
 
 
+def test_hybrid_quickstart_and_comparison_reference_current_contract():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    api = (ROOT / "docs/API.md").read_text(encoding="utf-8")
+    metrics = (ROOT / "docs/METRICS.md").read_text(encoding="utf-8")
+    validation = (ROOT / "docs/VALIDATION.md").read_text(encoding="utf-8")
+    assert "--algorithm hybrid --model-dir .rag-models/minilm" in readme
+    assert "## Compare BM25, semantic, and hybrid" in validation
+    assert "VALIDATION.md#compare-bm25-semantic-and-hybrid" in readme
+    assert '"algorithm":"hybrid"' in api and "schema 3" in api
+    assert "1 / (60 + rank)" in metrics and "`component_parameters`" in metrics
+
+
 def test_semantic_security_and_api_boundaries_remain_substantive():
     security = " ".join((ROOT / "SECURITY.md").read_text(encoding="utf-8").split())
     api = " ".join((ROOT / "docs/API.md").read_text(encoding="utf-8").split())
