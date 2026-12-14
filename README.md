@@ -1,7 +1,6 @@
 # RAG Reliability Lab
 
 [![CI](https://github.com/kelly-fleming/rag-reliability-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kelly-fleming/rag-reliability-lab/actions/workflows/ci.yml)
-
 [![Release](https://img.shields.io/github/v/release/kelly-fleming/rag-reliability-lab)](https://github.com/kelly-fleming/rag-reliability-lab/releases/latest)
 
 See the [changelog](CHANGELOG.md) for version history and technical changes.
