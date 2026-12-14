@@ -24,9 +24,12 @@ def test_version_and_dated_release_notes_match():
     date.fromisoformat(release_date)
     assert "### Added" in release_notes
     assert "### Limitations" in release_notes
-    readme_release = re.search(rf"\b{version} - (\d{{4}}-\d{{2}}-\d{{2}})\b", readme)
-    assert readme_release, "README must document the package version and release date"
-    assert readme_release.group(1) == release_date
+    release_badge = (
+        "[![Release](https://img.shields.io/github/v/release/"
+        "kelly-fleming/rag-reliability-lab)]"
+        "(https://github.com/kelly-fleming/rag-reliability-lab/releases/latest)"
+    )
+    assert release_badge in readme, "README must include the dynamic release badge"
     assert "](CHANGELOG.md)" in readme
 
 
