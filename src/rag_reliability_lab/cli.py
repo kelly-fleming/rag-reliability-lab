@@ -12,7 +12,7 @@ from rag_reliability_lab.embeddings import EmbeddingError, EmbeddingProvider
 from rag_reliability_lab.evaluation import EvaluationError, evaluate
 from rag_reliability_lab.model_preparation import ModelPreparationError, prepare_model
 from rag_reliability_lab.reporting import ReportingError, serialize_report
-from rag_reliability_lab.retrieval import RetrievalError, retrieve
+from rag_reliability_lab.retrieval import ALGORITHMS, RetrievalError, retrieve
 from rag_reliability_lab.runtime import (
     RetrievalConfiguration,
     RuntimeConfigurationError,
@@ -56,9 +56,7 @@ def _parser() -> argparse.ArgumentParser:
         "--overwrite", action="store_true", help="Allow replacing an existing report"
     )
     for command in (retrieval, evaluation):
-        command.add_argument(
-            "--algorithm", choices=("bm25", "semantic"), default="bm25"
-        )
+        command.add_argument("--algorithm", choices=ALGORITHMS, default="bm25")
         command.add_argument(
             "--model-dir", type=Path, help="Prepared local semantic model"
         )
@@ -155,9 +153,9 @@ def main(
                 model_dir=args.model_dir,
                 cache_dir=args.cache_dir,
             )
-            if provider_factory is not None and args.algorithm != "semantic":
+            if provider_factory is not None and args.algorithm == "bm25":
                 raise RuntimeConfigurationError(
-                    "Embedding providers require semantic retrieval."
+                    "Embedding providers require semantic or hybrid retrieval."
                 )
         except RuntimeConfigurationError as error:
             print(f"rag-lab: {error}", file=sys.stderr)

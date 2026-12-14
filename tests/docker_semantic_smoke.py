@@ -1,4 +1,4 @@
-"""Explicit real-model checks after starting the optional semantic Docker service."""
+"""Real-model semantic and hybrid checks against the optional Docker service."""
 
 import hashlib
 import json
@@ -84,14 +84,14 @@ def temporary_cache():
         )
 
 
-def verify(cache_dir):
+def verify(cache_dir, algorithm):
     before = {
         path: hashlib.sha256(path.read_bytes()).hexdigest()
         for path in Path("data").glob("*.json")
     }
     assert request("/health") == (200, b'{"status":"ok"}')
     assert request("/docs")[0] == 200
-    options = ("--algorithm", "semantic", "--model-dir", "/models/minilm")
+    options = ("--algorithm", algorithm, "--model-dir", "/models/minilm")
     # Run uncached and then with a cold/warm explicit document cache.
     uncached = json.loads(cli("evaluate", *options, "--k", "5"))
     cached_options = (*options, "--cache-dir", cache_dir)
@@ -99,11 +99,20 @@ def verify(cache_dir):
     warm = json.loads(cli("evaluate", *cached_options, "--k", "5"))
     same_reports(uncached, cold)
     same_reports(cold, warm)
-    assert cold["schema_version"] == "2"
+    assert cold["schema_version"] == ("2" if algorithm == "semantic" else "3")
+    assert cold["algorithm"] == algorithm
+    if algorithm == "hybrid":
+        assert cold["algorithm_parameters"] == {
+            "fusion": "rrf",
+            "candidate_depth": 20,
+            "rank_constant": 60,
+            "tie_breaker": "document_id",
+        }
+        assert set(cold["component_parameters"]) == {"bm25", "semantic"}
     assert cold["embedding_provenance"]["provider_kind"] == "sentence-transformers"
     assert cold["doc_count"] == 14 and cold["query_count"] == 12
     for k in (1, 5, 20):
-        status, body = request("/evaluate", {"algorithm": "semantic", "k": k})
+        status, body = request("/evaluate", {"algorithm": algorithm, "k": k})
         assert status == 200, body
         report = json.loads(body)
         same_reports(
@@ -111,7 +120,7 @@ def verify(cache_dir):
         )
         for query in ("backup retention", "!!!"):
             status, body = request(
-                "/retrieve", {"algorithm": "semantic", "query": query, "k": k}
+                "/retrieve", {"algorithm": algorithm, "query": query, "k": k}
             )
             assert status == 200, body
             same_hits(
@@ -123,7 +132,7 @@ def verify(cache_dir):
     # A configured semantic server still defaults to BM25, and cannot accept paths.
     status, body = request("/evaluate", {"k": 5})
     assert status == 200 and json.loads(body)["schema_version"] == "1"
-    assert request("/evaluate", {"algorithm": "semantic", "model_dir": "/other"}) == (
+    assert request("/evaluate", {"algorithm": algorithm, "model_dir": "/other"}) == (
         422,
         b'{"detail":"Invalid request payload."}',
     )
@@ -131,13 +140,15 @@ def verify(cache_dir):
         path: hashlib.sha256(path.read_bytes()).hexdigest() for path in before
     }
     print(
-        "Real-model Docker retrieval/evaluation, cache parity, CLI/API parity, provenance, and strict inputs: passed"
+        f"Real-model {algorithm} Docker retrieval/evaluation, cache parity, "
+        "CLI/API parity, provenance, and strict inputs: passed"
     )
 
 
 def main():
-    with temporary_cache() as cache_dir:
-        verify(cache_dir)
+    for algorithm in ("semantic", "hybrid"):
+        with temporary_cache() as cache_dir:
+            verify(cache_dir, algorithm)
 
 
 if __name__ == "__main__":

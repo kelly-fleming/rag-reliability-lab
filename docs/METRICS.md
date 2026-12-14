@@ -48,7 +48,12 @@ CPU backend, sequence limit, batch size, text-recipe version, adapter and runtim
 versions. Its `provider_kind` explicitly identifies test-fixture embeddings.
 Reports omit timestamps, host paths, cache-hit status and query vectors.
 
-Both schemas sort object keys and end with one newline, without rounding scores.
+Hybrid uses schema 3 with the same query and metric fields, corpus fingerprint,
+and embedding provenance. Its `algorithm_parameters` record the `rrf` fusion
+method, a `rank_constant` of 60, a per-component `candidate_depth` of 20, and
+document-ID tie-breaking. `component_parameters` contains the BM25 and cosine settings.
+
+All schemas sort object keys and end with one newline, without rounding scores.
 Repeated deterministic fake-provider evaluations with identical inputs and
 configuration produce identical report bytes. Real-model floating-point results
 can vary across runtimes and hardware; cross-machine byte identity is not
@@ -70,11 +75,18 @@ examples do not establish real-world retrieval quality. See
 
 ## Comparing algorithms
 
-Run separate BM25 and semantic evaluations against the same fixtures and k, as in
-the [README](../README.md#prepare-and-use-the-local-semantic-model). Compare macro
-metrics and individual rankings, not raw BM25 versus cosine score magnitudes.
-Both algorithms retain only positive matches. No-hit queries remain in every
-macro average; changing the algorithm does not change the independent labels.
+Hybrid takes up to 20 positive matches from each component and adds
+`1 / (60 + rank)` per appearance, with ranks starting at 1. A document absent
+from a list contributes zero from that list. A document found by both components
+appears once with the sum of its contributions. The union is ordered by fused
+score with document ID as the tie-breaker, then truncated to k. The candidate
+depth and fusion constant are fixed for this version. A component error aborts
+hybrid retrieval or evaluation. See the [original RRF paper](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf).
+
+Run BM25, semantic, and hybrid evaluations against the same fixtures and k.
+Compare macro metrics and individual ranks. Each algorithm has its own score
+scale. No-hit queries remain in every macro average. The independent labels are shared
+across algorithms. See the [comparison procedure and results](VALIDATION.md#compare-bm25-semantic-and-hybrid).
 
 The semantic recipe embeds title + two newlines + body, excluding tags. The
 fixed model truncates at 256 wordpieces, so evidence late in a long document may

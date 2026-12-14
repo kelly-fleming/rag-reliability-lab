@@ -22,17 +22,17 @@ this development API to a public interface. No permissive CORS policy is added.
 Both POST routes require a JSON object. k defaults to 5 and must be an integer
 from 1 through 20; booleans, strings, and floats are rejected. Queries must be
 nonblank strings with at most 500 supplied characters before whitespace stripping.
-Both routes accept `"algorithm":"bm25"` (the default) or `"algorithm":"semantic"`.
-Other values and non-string algorithm values are rejected. BM25 evaluation uses
-schema 1; semantic evaluation uses schema 2 with captured embedding provenance.
+Both routes accept `"bm25"` (the default), `"semantic"`, or `"hybrid"` as the
+algorithm. BM25 evaluation uses schema 1, semantic uses schema 2, and hybrid uses
+schema 3 with fusion settings, component parameters, and embedding provenance.
 Extra fields are rejected. The data directory is server configuration only:
 `create_app(data_dir=Path(...))` selects it, otherwise `./data` is anchored to the
 server's working directory when the app is created. Payloads cannot select paths,
 model IDs/revisions, download instructions, or cache controls.
 
-To enable semantic requests in the normal Uvicorn app, install the optional
-semantic dependencies and explicitly prepare the pinned local model as described
-in the [README](../README.md). Set `RAG_LAB_MODEL_DIR` to that prepared directory
+To enable semantic or hybrid requests in the normal Uvicorn app, install the
+optional semantic dependencies and prepare the pinned local model. Set
+`RAG_LAB_MODEL_DIR` to that prepared directory as described in the [README](../README.md)
 before starting the server. Optionally set `RAG_LAB_CACHE_DIR` to a separate
 document-vector cache directory; without it, no vector cache is used or written.
 Both variables are read once during app construction; relative paths are anchored
@@ -55,28 +55,28 @@ uv run --locked --extra semantic uvicorn rag_reliability_lab.api:app --host 127.
 In PowerShell set `$env:RAG_LAB_MODEL_DIR = ".rag-models/minilm"` and optionally
 `$env:RAG_LAB_CACHE_DIR = ".rag-cache"`, with the offline variables described in
 the README. Omit the cache variable to disable caching. In `/docs`, try
-`{"query":"backup retention","k":5,"algorithm":"semantic"}` or
-`{"k":5,"algorithm":"semantic"}`. No algorithm field means BM25 even when
-semantic is enabled. A prepared directory and optional dependencies are required
-for semantic; health does not check either. There is no fallback on failure.
+`{"query":"backup retention","k":5,"algorithm":"hybrid"}` or
+`{"k":5,"algorithm":"hybrid"}`. No algorithm field means BM25. Both model-backed
+algorithms use the pinned model and the shared document-vector cache when
+configured. Health reports process liveness. Hybrid returns the fused ranking
+when one component has zero hits and fails the request when either component
+raises an error.
 
 Python callers may supply
 `create_app(data_dir=Path(...), semantic_configuration=RetrievalConfiguration(algorithm="semantic", model_dir=Path(...), cache_dir=Path(...)))`,
 using `RetrievalConfiguration` from `rag_reliability_lab.runtime`; this explicit
 configuration takes precedence over environment settings. `provider_factory` is
 an explicit Python injection seam for local providers and test fixtures, never
-a request field. Models load only when semantic requests need them. Each
-evaluation reuses one provider/index across its queries; health and BM25 requests
-do no model or optional-dependency work. API requests never prepare or download
-weights. Configured caching stores document vectors, never query vectors, and
+a request field. The model loads for semantic and hybrid requests. Each
+evaluation reuses its prepared indexes and provider across queries. API requests
+never prepare or download weights. Configured caching stores document vectors, never query vectors, and
 protects fixture/model directories from cache writes.
 
 Invalid payloads/core input failures return 422; unavailable or invalid fixtures
-return 503; disabled or unavailable semantic retrieval also returns 503.
+return 503. Disabled or unavailable semantic or hybrid retrieval also returns 503.
 Serialization and unexpected internal failures return 500. Error bodies omit internal paths,
 input contents, and tracebacks. There are no data write endpoints or export route.
 Fixture reads and evaluation occur only on explicit requests, not on import.
 
-Local v0.2.0 checks cover CLI/API parity, health and documentation routes,
-strict request validation, safe errors, and repeatable evaluation contracts,
-including real-model semantic ranking and metric parity in Docker.
+See [validation](VALIDATION.md) for CLI/API parity, safe errors, and the Docker
+checks for BM25, semantic, and hybrid retrieval.

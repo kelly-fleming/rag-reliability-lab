@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict
+from typing import TYPE_CHECKING, Literal, NotRequired, Protocol, TypedDict, get_args
 
 from rag_reliability_lab.bm25 import BM25Error, BM25Index
 from rag_reliability_lab.models import Document
@@ -13,6 +13,10 @@ from rag_reliability_lab.models import Document
 if TYPE_CHECKING:
     from rag_reliability_lab.embeddings import EmbeddingProvenance, EmbeddingProvider
     from rag_reliability_lab.runtime import RetrievalConfiguration
+
+Algorithm = Literal["bm25", "semantic", "hybrid"]
+ALGORITHMS = get_args(Algorithm)
+AlgorithmParameters = dict[str, float | str | bool]
 
 
 class RetrievalError(ValueError):
@@ -30,7 +34,8 @@ class RetrievalResult(TypedDict):
 
 class RetrieverMetadata(TypedDict):
     algorithm: str
-    algorithm_parameters: dict[str, float | str | bool]
+    algorithm_parameters: AlgorithmParameters
+    component_parameters: NotRequired[dict[str, AlgorithmParameters]]
     provenance: NotRequired[EmbeddingProvenance]
     corpus_fingerprint: NotRequired[str]
 
@@ -145,8 +150,8 @@ def prepare_retriever(
 
     A supplied factory owns preparation and must honor PreparedRetriever's safe
     failure and result contracts. It is called once with the supplied corpus.
-    The full retriever factory is a BM25 customization seam; semantic selection
-    uses provider_factory and always retains model/cache safeguards.
+    The full retriever factory is a BM25 customization seam. Semantic and hybrid
+    retrieval use provider_factory and retain the model/cache safeguards.
     """
     from rag_reliability_lab.runtime import build_retriever, select_configuration
 
@@ -159,7 +164,9 @@ def prepare_retriever(
             fixture_dirs=fixture_dirs,
         )
     if config.algorithm != "bm25" or provider_factory is not None:
-        raise RetrievalError("A retriever factory cannot override semantic selection.")
+        raise RetrievalError(
+            "A retriever factory cannot override semantic selection or hybrid retrieval."
+        )
     if not callable(retriever_factory):
         raise RetrievalError("Retriever factory must be callable.")
     retriever = retriever_factory(corpus)
@@ -184,9 +191,9 @@ def retrieve(
     Nonblank tokenless or unmatched queries return an empty list, without
     zero-score padding. Validate before constructing the selected index. For
     repeated queries, call prepare_retriever once and reuse its retrieve method.
-    BM25 performs no resource I/O. Semantic configuration loads local prepared
-    resources and writes document vectors only when a cache is explicitly set.
-    Neither selection downloads models or performs cloud calls.
+    BM25 performs no resource I/O. Semantic and hybrid load prepared local
+    resources and write document vectors only when a cache is explicitly set.
+    Retrieval uses only local resources.
     """
     query = validate_query(query, k)
     retriever = prepare_retriever(

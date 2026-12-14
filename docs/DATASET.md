@@ -67,7 +67,6 @@ multiple documents.
 | q-011 | doc-013 | The lag runbook compares write/apply throughput, checks storage pressure, and moves freshness-sensitive reads to the primary. doc-001 measures job backlog rather than replica lag. |
 | q-012 | doc-014 | The gateway incident prescribes limiting archive copy concurrency and moving bulk rehearsals outside request peaks. doc-007 diagnoses routes, doc-001 handles jobs, and doc-009 targets transfer charges rather than packet drops. |
 
-Fixture tests check structure, references, and stable identity; they make no
-claim about BM25 ranking quality. No benchmark scores are supplied. JSON
-parsing, dataset review, and all execution-based checks remain unperformed at
-authoring time.
+Fixture tests check structure, references, and stable identity. The
+[three-way comparison](VALIDATION.md#compare-bm25-semantic-and-hybrid) reports
+observed retrieval metrics on this fictional dataset.

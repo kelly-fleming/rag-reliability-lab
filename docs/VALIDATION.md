@@ -1,11 +1,12 @@
 # Validation
 
-Local v0.2.0 verification passed all 698 tests in both the locked base and
-semantic environments, plus Ruff lint, formatting, and source and wheel builds.
-The Docker smoke checks verified BM25 and real MiniLM CPU CLI/API parity,
-including model preparation and matching uncached, cold-cache, and warm-cache
-semantic reports. Both Docker API services evaluated all 12 queries after
-restart.
+Local v0.3.0 verification passed 733 tests in each locked base and semantic
+environment and in the Linux Docker test image. Ruff lint and formatting and
+source and wheel builds passed. Docker smoke checks verified BM25, semantic,
+and hybrid ranking and metric parity across CLI and API, including uncached,
+cold-cache, and warm-cache model-backed runs. After restart, the APIs reproduced
+all three offline k=5 reports. The BM25 and semantic CLI reports also matched
+v0.2.0 byte for byte at k=1, 5, and 20 in the same Docker runtime.
 
 CI does not exercise the real model or establish real-world benchmark quality.
 The procedures below reproduce the checks without requiring Azure resources or
@@ -58,7 +59,7 @@ preparation. The example environment `.venv/` is ignored;
 keep all virtual environments, reports, weights and caches out of source control.
 
 Normal CI installs locked base/dev dependencies, then sets `HF_HUB_OFFLINE=1` and
-`TRANSFORMERS_OFFLINE=1` only for its test step. Semantic regression cases use
+`TRANSFORMERS_OFFLINE=1` only for its test step. Semantic and hybrid regression cases use
 explicit deterministic fake providers, tiny padded vectors, temporary model files
 and simulated optional libraries. Their socket/DNS denial fixture rejects network
 attempts, including attempts caught by domain-error wrappers. No real weights or
@@ -84,20 +85,74 @@ uv run --locked --extra semantic rag-lab retrieve --algorithm semantic --model-d
 uv run --locked --extra semantic rag-lab evaluate --algorithm bm25 --data-dir data --k 5 --output reports/bm25.json
 uv run --locked --extra semantic rag-lab evaluate --algorithm semantic --model-dir .rag-models/minilm --data-dir data --k 5 --cache-dir .rag-cache --output reports/semantic.json
 uv run --locked --extra semantic rag-lab evaluate --algorithm semantic --model-dir .rag-models/minilm --data-dir data --k 5 --cache-dir .rag-cache --output reports/semantic-warm.json
+uv run --locked --extra semantic rag-lab evaluate --algorithm hybrid --model-dir .rag-models/minilm --data-dir data --k 5 --cache-dir .rag-cache --output reports/hybrid-warm.json
 ```
 
-Inspect schema 2, real `provider_kind`, model revision, runtime provenance and
-corpus fingerprint. Compare cold/warm rankings and metrics; the warm cache skips
-document encoding but still encodes queries and validates model resources. Do
+Inspect schemas 2 and 3, real `provider_kind`, model revision, runtime provenance
+and corpus fingerprint. Compare cold/warm rankings and metrics. The warm cache
+skips document encoding and still encodes queries and validates model resources. Do
 not infer speed, memory use or model quality from the fixture tests. Record actual
 environment/hardware and observations if measuring them; real-model byte equality
 across machines is not guaranteed. Reports contain no hardware measurements.
 
 Launch the host API with `RAG_LAB_MODEL_DIR` and optional `RAG_LAB_CACHE_DIR` as in
-[API.md](API.md), then use `"algorithm":"semantic"` in requests. Compare CLI/API
-results with identical fixtures/k. Health does not prove semantic availability.
+[API.md](API.md), then use `"algorithm":"semantic"` or `"algorithm":"hybrid"` in
+requests. Compare CLI/API results with identical fixtures and k.
 Models never download during API requests. Omit cache configuration to exercise
 uncached behavior; stop callers before removing cache entries.
+
+## Compare BM25, semantic, and hybrid
+
+After preparing the model, run each algorithm against the same `data` directory.
+The following Bash commands create nine reports in a fresh directory.
+
+```bash
+(
+  set -eu
+  export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+  comparison_dir="$(mktemp -d)"
+  for k in 1 5 20; do
+    uv run --locked rag-lab evaluate --algorithm bm25 --data-dir data --k "$k" --output "$comparison_dir/bm25-$k.json"
+    for algorithm in semantic hybrid; do
+      uv run --locked --extra semantic rag-lab evaluate --algorithm "$algorithm" --model-dir .rag-models/minilm --cache-dir .rag-cache --data-dir data --k "$k" --output "$comparison_dir/$algorithm-$k.json"
+    done
+  done
+  printf '%s\n' "$comparison_dir"
+)
+```
+
+Compare each report's `aggregate` values at the same cutoff. To find the first
+relevant result for a query, take the smallest returned rank whose document ID
+appears in that row's `relevant_document_ids`. Use the same `query_id` across
+reports and record when a result enters or drops out of the cutoff.
+
+### Observed v0.3.0 results
+
+The offline Docker run used Linux x86-64, the locked CPU dependencies
+(Sentence Transformers 5.7.0 and PyTorch 2.15.0+cpu), and the pinned MiniLM
+revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`. Every report used the same
+14 fictional documents, 12 authored queries, and gold labels. Values below are
+macro averages rounded to four decimal places.
+
+| k | Algorithm | Precision@K | Recall@K | MRR@K |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | BM25 | 1.0000 | 0.9167 | 1.0000 |
+| 1 | Semantic | 0.9167 | 0.8333 | 0.9167 |
+| 1 | Hybrid | 1.0000 | 0.9167 | 1.0000 |
+| 5 | BM25 | 0.2333 | 1.0000 | 1.0000 |
+| 5 | Semantic | 0.2333 | 1.0000 | 0.9583 |
+| 5 | Hybrid | 0.2333 | 1.0000 | 1.0000 |
+| 20 | BM25 | 0.0583 | 1.0000 | 1.0000 |
+| 20 | Semantic | 0.0583 | 1.0000 | 0.9583 |
+| 20 | Hybrid | 0.0583 | 1.0000 | 1.0000 |
+
+For `q-005` (private routing), the first relevant document was second in the
+semantic ranking and first in both hybrid and BM25. It therefore entered
+hybrid's top 1. The other eleven queries had a relevant document at rank 1 in
+all three modes. For `q-002`, hybrid and BM25 returned the same two gold
+documents in opposite order. Hybrid matched BM25 on all three aggregate
+metrics at every measured cutoff. These observations describe the synthetic
+fixture run.
 
 ## Lightweight Docker procedure
 
@@ -139,9 +194,9 @@ docker compose --profile semantic up -d --wait semantic-api
 python tests/docker_semantic_smoke.py
 ```
 
-The real-model smoke script creates and cleans its own temporary cache, so its
-cold-cache check never reuses or clears the API cache. It checks uncached/cold/warm
-evaluation, provenance,
+The real-model smoke script creates and cleans a temporary cache for each
+algorithm, separate from the API cache. It checks semantic and hybrid
+uncached/cold/warm evaluation, provenance,
 CLI/API ranking and metric parity at k=1,5,20, strict inputs, unchanged fixtures,
 and continued default BM25 behavior. It compares real scores with a numerical
 tolerance rather than promising cross-process floating-point byte identity.
@@ -151,6 +206,10 @@ Stopping containers with `docker compose --profile semantic down` preserves
 the model and cache volumes for another run.
 
 ## Historical evidence and interpretation
+
+For v0.2.0, all 698 tests passed with locked base and semantic dependencies,
+along with Ruff, package builds, and Docker BM25 and real-model semantic CLI/API
+checks. Both API services evaluated all 12 queries after restart.
 
 For v0.1.0, verification completed on 2026-10-28: all 326 tests, lint, formatting,
 package builds and Docker API/CLI smoke checks passed. Docker startup, restart,
